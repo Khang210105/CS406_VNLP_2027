@@ -30,3 +30,7 @@ outputs/*
 !outputs/*/.gitkeep
 
 !src/pipeline.png
+
+*.txt
+!requirements.txt
+!dataset.txt
