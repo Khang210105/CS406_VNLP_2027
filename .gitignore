@@ -32,5 +32,6 @@ outputs/*
 !src/pipeline.png
 
 *.txt
+
 !requirements.txt
 !dataset.txt
