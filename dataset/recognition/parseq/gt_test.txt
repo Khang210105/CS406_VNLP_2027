@@ -1,9 +1,10 @@
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_50AB-65987_112532156662_jpg.rf.SEUshk8SLfZLCIRbb2KC.png	50AB65987
+test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_61CA-13021_114332924397_jpg.rf.oe9BZoPYbXlTsnIpaezR.png	61CA13021
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_50AD-05784_113100365769_jpg.rf.dSSaaoaelV8u2jHQdIz6.png	50AD05784
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_50N1-32893_102832907893_jpg.rf.mcR9fxFYmjEWMyNDa3rf.png	50N132893
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_5981-68919_120116305677_jpg.rf.QJ7c9rOIhrHxWxrGWxbh.png	59B168919
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_59F2-03602_161738500754_jpg.rf.TaUTk06oLU9jW1bBcICU.png	59F203682
-test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_59V3-66065_111348207913_jpg.rf.cHcAUrEp1KbA9qLrZLzK.png	59V366865
+test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_59V3-59299_164314438331_jpg.rf.4YMz2sfaO1QGAeIDhd7Y.png	59V359299
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_1821-0052_173708807773_jpg.rf.LVPCMnBBOKz865cdYQrv.png	71B218052
 test/view1__Nhà xe - Giảng viên - Lối ra - Đuôi xe_det_50AD-08592_101507476891_jpg.rf.jD9YurcjnizEl0w3YZZ2.png	50AD08592
 test/view2__Nhà xe - Giảng viên - Lối vào - Đuôi xe_det_6039-28664_074921566740_jpg.rf.JBXhcNdD88f4hB3se4S5.png	60B928664
