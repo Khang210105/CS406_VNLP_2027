@@ -1,21 +1,15 @@
-"""Preprocessing ảnh kí tự cho CNN.
+"""Preprocessing ảnh biển số.
 
 Pipeline:
 1) Perspective correction (nếu tìm được tứ giác biển số đáng tin cậy)
 2) Grayscale + deskew
-3) Resize về 320x128
-4) Denoise nhẹ
-5) CLAHE nhẹ + unsharp masking
+3) Denoise nhẹ
+4) CLAHE nhẹ + unsharp masking
 
-Lưu ý: các bước hình học được thực hiện trước resize để tránh làm méo/suy giảm
-chi tiết nhiều lần. Không dùng super-resolution sinh ảnh vì có thể tạo ký tự giả.
 """
 
 import cv2
 import numpy as np
-
-IMG_W = 320
-IMG_H = 128
 
 
 def to_gray(image: np.ndarray) -> np.ndarray:
@@ -134,16 +128,6 @@ def deskew(gray: np.ndarray, max_angle: float = 15.0) -> np.ndarray:
     )
 
 
-def resize_plate(gray: np.ndarray) -> np.ndarray:
-    """Resize về đúng kích thước; chọn nội suy theo hướng resize."""
-    h, w = gray.shape[:2]
-    if w > IMG_W or h > IMG_H:
-        interpolation = cv2.INTER_AREA  # downsampling: giảm aliasing
-    else:
-        interpolation = cv2.INTER_CUBIC  # upsampling: ít ringing hơn Lanczos
-    return cv2.resize(gray, (IMG_W, IMG_H), interpolation=interpolation)
-
-
 def denoise(gray: np.ndarray) -> np.ndarray:
     """Khử nhiễu nhẹ, ưu tiên giữ biên nét chữ."""
     return cv2.bilateralFilter(gray, d=5, sigmaColor=25, sigmaSpace=25)
@@ -165,7 +149,7 @@ def enhance_image(gray: np.ndarray) -> np.ndarray:
 
 
 def preprocess_plate(image: np.ndarray) -> np.ndarray:
-    """Đầu vào BGR hoặc grayscale; đầu ra grayscale 640x640 cho YOLO."""
+    """Đầu vào BGR hoặc grayscale; đầu ra grayscale 320x128 cho PARSeq."""
     if image is None or image.size == 0:
         raise ValueError("preprocess_plate nhận ảnh rỗng hoặc None")
     gray = to_gray(image)
@@ -174,14 +158,8 @@ def preprocess_plate(image: np.ndarray) -> np.ndarray:
 
     deskewed = deskew(perspective)
 
+    denoised_img = denoise(deskewed)
 
-    img = resize_plate(deskewed)
+    final_img = enhance_image(denoised_img)
 
-    img = denoise(img)
-
-    img = enhance_image(img)
-
-    assert img.shape == (IMG_H, IMG_W), (
-        f"Kỳ vọng {(IMG_H, IMG_W)}, nhận được {img.shape}"
-    )
-    return img
+    return final_img
