@@ -1,1 +1,0 @@
-LabelImg ./dataset/recognition/yolo26_char/images/train ./dataset/recognition/yolo26_char/labels/classes.txt ./dataset/recognition/yolo26_char/labels/train
