@@ -1,4 +1,3 @@
-# Sinh bởi vnlp/data/split_detection.py – không có `path` nên YOLO dùng thư mục chứa file này
 train: images/train
 val: images/val
 test: images/test
