@@ -1,10 +1,11 @@
 """Preprocessing ảnh biển số.
 
 Pipeline:
-1) Perspective correction (nếu tìm được tứ giác biển số đáng tin cậy)
-2) Grayscale + deskew
-3) Denoise nhẹ
-4) CLAHE nhẹ + unsharp masking
+1) Grayscale 
+2) Perspective correction
+3) Deskew
+4) Denoise
+5) CLAHE nhẹ + unsharp masking
 
 """
 
@@ -149,7 +150,7 @@ def enhance_image(gray: np.ndarray) -> np.ndarray:
 
 
 def preprocess_plate(image: np.ndarray) -> np.ndarray:
-    """Đầu vào BGR hoặc grayscale; đầu ra grayscale 320x128 cho PARSeq."""
+    """Đầu vào BGR hoặc grayscale; đầu ra grayscale cho PARSeq."""
     if image is None or image.size == 0:
         raise ValueError("preprocess_plate nhận ảnh rỗng hoặc None")
     gray = to_gray(image)
