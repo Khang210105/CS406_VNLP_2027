@@ -1,4 +1,4 @@
-path: recognition/dataset/yolo26_char
+path: ./dataset/all_images
 train: images/train
 val: images/val
 test: images/test
