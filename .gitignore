@@ -1,6 +1,7 @@
 !.env.example
 .venv/
 __pycache__/
+.venv
 
 *.jpg
 *.jpeg
@@ -12,21 +13,3 @@ __pycache__/
 *.ckpt
 *.pth
 *.pt
-
-dataset/raw/*
-dataset/processed/*
-!dataset/raw/.gitkeep
-!dataset/processed/.gitkeep
-
-dataset/splits/*
-!dataset/splits/*/
-dataset/splits/*/*
-!dataset/splits/*/*/
-dataset/splits/*/*/*
-!dataset/splits/*/*/.gitkeep
-
-outputs/*
-!outputs/*/
-!outputs/*/.gitkeep
-
-!src/pipeline.png
