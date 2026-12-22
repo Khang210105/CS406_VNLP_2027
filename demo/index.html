@@ -3,58 +3,72 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Vietnames License Plate Detection and Recognition DEMO</title>
+    <title>Demo nhận diện biển số xe máy VN</title>
     <style>
+        :root {
+            /* === CHỈNH KÍCH THƯỚC KHUNG & ẢNH TẠI ĐÂY === */
+            --container-max-width: 1440px;  /* Độ rộng toàn khung (cũ: 1100px) */
+            --preview-max-height: 130px;    /* Chiều cao tối đa ảnh xem trước (cũ: 160px) */
+            --result-img-max-height: 460px; /* Chiều cao tối đa ảnh kết quả cột trái */
+            --result-img-max-width: 100%;   /* Chiều rộng tối đa ảnh cột trái (vd: 85%) */
+            --crop-max-height: 60px;        /* Chiều cao tối đa ảnh cắt biển số (cũ: 75px) */
+            --video-max-height: 460px;      /* Chiều cao tối đa video cột trái */
+        }
+
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: #0d1117;
             color: #e6edf3;
             margin: 0;
-            padding: 20px;
+            padding: 18px 24px;
             display: flex;
             flex-direction: column;
             align-items: center;
         }
         .container {
-            max-width: 1100px;
+            max-width: var(--container-max-width);
             width: 100%;
             background-color: #161b22;
             border: 1px solid #30363d;
-            border-radius: 8px;
-            padding: 25px;
+            border-radius: 10px;
+            padding: 28px;
             box-sizing: border-box;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
         }
         h1 {
             text-align: center;
             color: #58a6ff;
-            margin-top: 0;
-        }
-        .config-section {
-            margin-bottom: 20px;
-            padding: 15px;
-            background-color: #21262d;
-            border: 1px solid #30363d;
-            border-radius: 6px;
-            display: flex;
-            justify-content: space-around;
-            align-items: center;
-        }
-        .radio-group label {
-            margin-right: 15px;
-            font-size: 15px;
-            font-weight: bold;
-            cursor: pointer;
+            margin: 0 0 20px 0;
+            font-size: 26px;
         }
         .upload-section {
             border: 2px dashed #30363d;
-            border-radius: 6px;
-            padding: 30px;
+            border-radius: 8px;
+            padding: 24px 20px;
             text-align: center;
             background-color: #0d1117;
             cursor: pointer;
+            transition: border-color 0.2s, background-color 0.2s;
         }
-        #imageInput { display: none; }
+        .upload-section:hover,
+        .upload-section.dragover {
+            border-color: #58a6ff;
+            background-color: #121822;
+        }
+        #imageInput {
+            display: none;
+        }
+        #filePreview {
+            display: none;
+            margin: 12px auto 0;
+            max-height: var(--preview-max-height);
+            max-width: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            border-radius: 6px;
+            border: 1px solid #30363d;
+        }
         .btn {
             background-color: #238636;
             color: white;
@@ -68,7 +82,16 @@
             margin-top: 15px;
             transition: background-color 0.2s, opacity 0.2s;
         }
-        .btn:hover { background-color: #2ea043; }
+        .btn:hover:not(:disabled) {
+            background-color: #2ea043;
+        }
+        .btn:disabled {
+            background-color: #21262d;
+            color: #8b949e;
+            border: 1px solid #30363d;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
         #loadingText {
             display: none;
             text-align: center;
@@ -76,138 +99,243 @@
             margin-top: 15px;
             font-weight: bold;
         }
-        .btn:disabled {
-            background-color: #21262d; /* Đổi sang màu tối */
-            color: #8b949e;            /* Chữ mờ đi */
-            border: 1px solid #30363d;  
-            cursor: not-allowed;       /* Chuột đổi thành vòng tròn gạch chéo */
-            opacity: 0.6;
-        }
-        .result-section, .video-section {
+        .result-section,
+        .video-section {
             display: none;
             margin-top: 25px;
         }
-        .result-layout {
-            display: flex;
-            gap: 20px;
-            flex-wrap: wrap;
-        }
-        .result-image-wrapper {
-            flex: 1.2;
-            min-width: 350px;
-        }
-        .result-image-wrapper img {
-            width: 100%;
-            border-radius: 6px;
-            border: 1px solid #30363d;
-        }
-        .result-data-wrapper {
-            flex: 1;
-            min-width: 350px;
-        }
-        
-        /* Cấu trúc Card hiển thị chi tiết các bước bóc tách biển số */
-        .plate-card {
-            background-color: #21262d;
-            border: 1px solid #30363d;
-            border-radius: 8px;
-            padding: 15px;
-            margin-bottom: 15px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        .plate-images-row {
-            display: flex;
-            gap: 10px;
-            justify-content: flex-start;
-            align-items: center;
-        }
-        .img-block {
-            flex: 1;
-            text-align: center;
-        }
-        .img-block p {
-            margin: 0 0 5px 0;
-            font-size: 11px;
-            color: #8b949e;
-        }
-        .img-block img {
-            width: 100%;
-            max-height: 70px;
-            object-fit: contain;
-            border: 1px solid #30363d;
-            background-color: #0d1117;
-            border-radius: 4px;
-        }
-        .arrow-indicator {
-            color: #8b949e;
-            font-weight: bold;
+        .section-heading {
+            margin: 0 0 14px 0;
             font-size: 18px;
         }
-        .plate-details {
+        /* Bố cục 3 cột: Detection | YOLO26s | PARSeq */
+        .result-layout {
+            display: grid;
+            grid-template-columns: minmax(340px, 1.35fr) minmax(260px, 1fr) minmax(260px, 1fr);
+            gap: 18px;
+            align-items: start;
+        }
+        @media (max-width: 1024px) {
+            .result-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+        .column-panel {
+            background-color: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 14px;
+            min-width: 0;
+        }
+        .column-header {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-top: 1px solid #30363d;
-            padding-top: 8px;
-            margin-top: 5px;
+            gap: 8px;
+            padding-bottom: 10px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid #21262d;
+            font-size: 15px;
+            font-weight: bold;
+        }
+        .column-header.detect { color: #7ee787; }
+        .column-header.yolo   { color: #ffa657; }
+        .column-header.parseq { color: #58a6ff; }
+        .count-badge {
+            font-size: 11px;
+            font-weight: bold;
+            padding: 2px 8px;
+            border-radius: 12px;
+            border: 1px solid #30363d;
+            background-color: #161b22;
+            color: #c9d1d9;
+            white-space: nowrap;
+        }
+        .image-frame {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #010409;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 8px;
+            overflow: hidden;
+        }
+        #resultImage {
+            max-width: var(--result-img-max-width);
+            max-height: var(--result-img-max-height);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            border-radius: 4px;
+            display: block;
+        }
+        #videoStream {
+            max-width: var(--result-img-max-width);
+            max-height: var(--video-max-height);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            border-radius: 4px;
+            border: 1px solid #58a6ff;
+            display: block;
+        }
+        .plate-card {
+            background-color: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .plate-card:last-child {
+            margin-bottom: 0;
+        }
+        .plate-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            color: #8b949e;
+        }
+        .plate-body {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .plate-crop-wrapper {
+            flex: 1;
+            min-width: 0;
+            text-align: center;
+            background-color: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 5px;
+        }
+        .plate-crop-wrapper img {
+            max-width: 100%;
+            max-height: var(--crop-max-height);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            display: block;
+            margin: 0 auto;
         }
         .plate-text {
-            font-size: 18px;
+            flex: 1.1;
+            min-width: 0;
+            font-size: 19px;
             font-weight: bold;
-            color: #58a6ff;
-            font-family: 'Courier New', Courier, monospace;
-            line-height: 1.2;
-        }
-        .plate-province {
-            font-size: 14px;
             color: #7ee787;
+            font-family: 'Courier New', Courier, monospace;
+            letter-spacing: 0.5px;
+            line-height: 1.3;
+            text-align: center;
+            word-break: break-word;
+        }
+        .muted-note {
+            color: #8b949e;
+            font-size: 13px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-weight: normal;
+        }
+        .warn-note {
+            color: #f78166;
+            font-size: 13px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             font-weight: bold;
         }
-        .video-container { text-align: center; background-color: #0d1117; padding: 10px; border-radius: 6px; border: 1px solid #30363d;}
-        .video-container img { max-width: 100%; height: auto; border-radius: 4px; border: 2px solid #58a6ff; }
+        .empty-text {
+            color: #f78166;
+            font-weight: bold;
+            font-size: 14px;
+            margin: 6px 0;
+        }
+        .status-note {
+            color: #8b949e;
+            font-size: 14px;
+            margin: 6px 0;
+        }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <h1>Vietnames License Plate Detection & Recognition</h1>
-    
-    <div class="config-section">
-        <span> <strong>Chọn mô hình OCR:</strong></span>
-        <div class="radio-group">
-            <input type="radio" id="modelCrnn" name="model_type" value="crnn" checked>
-            <label for="modelCrnn" style="color: #ffa657;">CRNN</label>
-            <input type="radio" id="modelParseq" name="model_type" value="parseq">
-            <label for="modelParseq" style="color: #58a6ff;">PARSeq</label>
-        </div>
-    </div>
+    <h1>Vietnam License Plate Detection and Recognition</h1>
 
-    <div class="upload-section" id="dropZone" onclick="document.getElementById('imageInput').click()">
-        <p id="uploadPrompt">📥 Kéo thả file Ảnh hoặc Video hoặc Tải lên</p>
+    <div class="upload-section" id="dropZone">
+        <p id="uploadPrompt">📥 Kéo thả file Ảnh hoặc Video hoặc bấm vào đây để tải lên</p>
+        <img id="filePreview" src="" alt="Xem trước ảnh">
         <input type="file" id="imageInput" accept="image/*,video/*">
     </div>
 
     <button class="btn" id="submitBtn" disabled>Bắt đầu nhận diện và đọc biển số</button>
-    <div id="loadingText"> Hệ thống đang xử lý...</div>
+    <div id="loadingText">⏳ Hệ thống đang xử lý cả YOLO26s và PARSeq...</div>
 
+    <!-- KẾT QUẢ ẢNH TĨNH: 3 CỘT -->
     <div class="result-section" id="resultSection">
-        <h3> Kết quả phân tích vùng ảnh:</h3>
+        <h3 class="section-heading">Kết quả phân tích vùng ảnh:</h3>
         <div class="result-layout">
-            <div class="result-image-wrapper">
-                <img id="resultImage" src="" alt="Kết quả nhận diện">
+            <div class="column-panel">
+                <div class="column-header detect">
+                    <span>1. Nhận diện biển số</span>
+                    <span class="count-badge" id="detectCountBadge">0 box</span>
+                </div>
+                <div class="image-frame">
+                    <img id="resultImage" src="" alt="Kết quả nhận diện">
+                </div>
             </div>
-            <div class="result-data-wrapper">
-                <h4>Chi tiết bóc tách từng biển số:</h4>
-                <div id="platesList"></div>
+
+            <div class="column-panel">
+                <div class="column-header yolo">
+                    <span>2. OCR — YOLO26s</span>
+                    <span class="count-badge" id="yoloCountBadge">0 biển số</span>
+                </div>
+                <div id="yoloPlatesList"></div>
+            </div>
+
+            <div class="column-panel">
+                <div class="column-header parseq">
+                    <span>3. OCR — PARSeq</span>
+                    <span class="count-badge" id="parseqCountBadge">0 biển số</span>
+                </div>
+                <div id="parseqPlatesList"></div>
             </div>
         </div>
     </div>
 
+    <!-- KẾT QUẢ VIDEO: 3 CỘT -->
     <div class="video-section" id="videoSection">
-        <h3>🎬 Luồng YOLO Tracking & OCR thời gian thực:</h3>
-        <div class="video-container"><img id="videoStream" src="" alt="Đang nạp luồng..."></div>
+        <h3 class="section-heading">🎬 Luồng YOLO Tracking &amp; OCR thời gian thực:</h3>
+        <div class="result-layout">
+            <div class="column-panel">
+                <div class="column-header detect">
+                    <span>1. Nhận diện biển số</span>
+                    <span class="count-badge" id="videoDetectBadge">Live</span>
+                </div>
+                <div class="image-frame">
+                    <img id="videoStream" src="" alt="Đang nạp luồng...">
+                </div>
+            </div>
+
+            <div class="column-panel">
+                <div class="column-header yolo">
+                    <span>2. OCR — YOLO26s</span>
+                    <span class="count-badge" id="videoYoloBadge">0 biển số</span>
+                </div>
+                <div id="videoYoloList"></div>
+            </div>
+
+            <div class="column-panel">
+                <div class="column-header parseq">
+                    <span>3. OCR — PARSeq</span>
+                    <span class="count-badge" id="videoParseqBadge">0 biển số</span>
+                </div>
+                <div id="videoParseqList"></div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -215,94 +343,223 @@
     const imageInput = document.getElementById('imageInput');
     const dropZone = document.getElementById('dropZone');
     const uploadPrompt = document.getElementById('uploadPrompt');
+    const filePreview = document.getElementById('filePreview');
     const submitBtn = document.getElementById('submitBtn');
     const loadingText = document.getElementById('loadingText');
+
     const resultSection = document.getElementById('resultSection');
     const resultImage = document.getElementById('resultImage');
-    const platesList = document.getElementById('platesList');
+    const detectCountBadge = document.getElementById('detectCountBadge');
+    const yoloCountBadge = document.getElementById('yoloCountBadge');
+    const parseqCountBadge = document.getElementById('parseqCountBadge');
+    const yoloPlatesList = document.getElementById('yoloPlatesList');
+    const parseqPlatesList = document.getElementById('parseqPlatesList');
+
     const videoSection = document.getElementById('videoSection');
     const videoStream = document.getElementById('videoStream');
+    const videoDetectBadge = document.getElementById('videoDetectBadge');
+    const videoYoloBadge = document.getElementById('videoYoloBadge');
+    const videoParseqBadge = document.getElementById('videoParseqBadge');
+    const videoYoloList = document.getElementById('videoYoloList');
+    const videoParseqList = document.getElementById('videoParseqList');
 
     let selectedFile = null;
+    let previewUrl = null;
+    let pollTimer = null;
+    let pollGeneration = 0;
 
-    imageInput.addEventListener('change', (e) => { if (e.target.files.length > 0) handleFileSelection(e.target.files[0]); });
-    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#58a6ff'; });
-    dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#30363d'; });
-    dropZone.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length > 0) handleFileSelection(e.dataTransfer.files[0]); });
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatPlateText(raw) {
+        const rawText = (raw || '').trim();
+        if (!rawText) {
+            return '<span class="muted-note">(Không đọc được)</span>';
+        }
+        if (rawText === 'PARSeq chưa được nạp') {
+            return '<span class="warn-note">PARSeq chưa được nạp</span>';
+        }
+        return escapeHtml(rawText).replace(/\\n/g, '<br>').replace(/\n/g, '<br>');
+    }
+
+    function renderPlateCards(container, plates, textField, labelPrefix) {
+        container.innerHTML = plates.map((p, idx) => {
+            const title = labelPrefix === 'ID' ? `ID: ${p.id}` : `Biển số ${idx + 1}`;
+            return `
+                <div class="plate-card">
+                    <div class="plate-header">
+                        <span><strong>${title}</strong></span>
+                    </div>
+                    <div class="plate-body">
+                        <div class="plate-crop-wrapper">
+                            <img src="data:image/jpeg;base64,${p.cropped_img}" alt="Ảnh cắt ${title}">
+                        </div>
+                        <div class="plate-text">${formatPlateText(p[textField])}</div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function stopVideoPolling() {
+        pollGeneration += 1;
+        if (pollTimer) {
+            clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+    }
+
+    function startVideoPolling() {
+        stopVideoPolling();
+        const myGen = pollGeneration;
+
+        const poll = async () => {
+            if (myGen !== pollGeneration) return;
+            try {
+                const res = await fetch(`/video_results?t=${Date.now()}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (myGen !== pollGeneration) return;
+
+                const plates = Array.isArray(data.plates) ? data.plates : [];
+                videoYoloBadge.textContent = `${plates.length} biển số`;
+                videoParseqBadge.textContent = `${plates.length} biển số`;
+                videoDetectBadge.textContent = data.active ? 'Live' : 'Hoàn tất';
+
+                if (plates.length === 0) {
+                    const msg = data.active
+                        ? '<p class="status-note">⏳ Đang quét biển số từ luồng video...</p>'
+                        : '<p class="empty-text">❌ Không phát hiện ra biển số nào trong video.</p>';
+                    videoYoloList.innerHTML = msg;
+                    videoParseqList.innerHTML = msg;
+                } else {
+                    renderPlateCards(videoYoloList, plates, 'yolo_text', 'ID');
+                    renderPlateCards(videoParseqList, plates, 'parseq_text', 'ID');
+                }
+
+                if (data.active) {
+                    pollTimer = setTimeout(poll, 500);
+                }
+            } catch (_) {
+                if (myGen === pollGeneration) {
+                    pollTimer = setTimeout(poll, 1000);
+                }
+            }
+        };
+
+        poll();
+    }
+
+    dropZone.addEventListener('click', () => imageInput.click());
+    imageInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) handleFileSelection(e.target.files[0]);
+    });
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('dragover');
+    });
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files.length > 0) handleFileSelection(e.dataTransfer.files[0]);
+    });
 
     function handleFileSelection(file) {
         selectedFile = file;
-        uploadPrompt.innerText = ` 📝 Đã chọn tập tin: ${file.name}`;
+        uploadPrompt.textContent = `📝 Đã chọn tập tin: ${file.name}`;
         submitBtn.disabled = false;
-        videoStream.src = "";
+
+        if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            previewUrl = null;
+        }
+
+        if (file.type && file.type.startsWith('image/')) {
+            previewUrl = URL.createObjectURL(file);
+            filePreview.src = previewUrl;
+            filePreview.style.display = 'block';
+        } else {
+            filePreview.src = '';
+            filePreview.style.display = 'none';
+        }
+
+        stopVideoPolling();
+        videoStream.src = '';
         resultSection.style.display = 'none';
         videoSection.style.display = 'none';
     }
 
     submitBtn.addEventListener('click', async () => {
-        if (!selectedFile) return; 
-        const activeModel = document.querySelector('input[name="model_type"]:checked').value;
+        if (!selectedFile) return;
+
         const formData = new FormData();
         formData.append('image', selectedFile);
-        formData.append('model_type', activeModel);
 
-        submitBtn.disabled = true; 
+        stopVideoPolling();
+        submitBtn.disabled = true;
         loadingText.style.display = 'block';
 
         try {
             const response = await fetch('/predict', { method: 'POST', body: formData });
+            const contentType = response.headers.get('content-type') || '';
+
+            if (!contentType.includes('application/json')) {
+                throw new Error(`Server trả về mã lỗi ${response.status}`);
+            }
+
             const data = await response.json();
 
-            if (data.error) { alert(`Hệ thống thông báo: ${data.error}`); return; }
+            if (!response.ok || data.error) {
+                alert(`Hệ thống thông báo: ${data.error || `Lỗi ${response.status}`}`);
+                return;
+            }
 
             if (data.is_video) {
                 resultSection.style.display = 'none';
                 videoSection.style.display = 'block';
-                videoStream.src = `/video_feed?t=${new Date().getTime()}`;
+                videoDetectBadge.textContent = 'Live';
+                videoYoloBadge.textContent = '0 biển số';
+                videoParseqBadge.textContent = '0 biển số';
+                videoYoloList.innerHTML = '<p class="status-note">⏳ Đang quét biển số từ luồng video...</p>';
+                videoParseqList.innerHTML = '<p class="status-note">⏳ Đang quét biển số từ luồng video...</p>';
+                videoStream.src = `/video_feed?t=${Date.now()}`;
+                startVideoPolling();
             } else {
+                videoStream.src = '';
                 videoSection.style.display = 'none';
-                platesList.innerHTML = '';
-                
-                if (!data.plates || data.plates.length === 0) {
-                    platesList.innerHTML = '<p style="color: #f78166; font-weight: bold;">❌ Không phát hiện ra biển số nào trong vùng ảnh này.</p>';
+
+                const plates = Array.isArray(data.plates) ? data.plates : [];
+                detectCountBadge.textContent = `${plates.length} box`;
+                yoloCountBadge.textContent = `${plates.length} biển số`;
+                parseqCountBadge.textContent = `${plates.length} biển số`;
+
+                if (plates.length === 0) {
+                    const emptyMsg = '<p class="empty-text">❌ Không phát hiện ra biển số nào trong vùng ảnh này.</p>';
+                    yoloPlatesList.innerHTML = emptyMsg;
+                    parseqPlatesList.innerHTML = emptyMsg;
                 } else {
-                    data.plates.forEach((p, idx) => {
-                        // 🔥 ĐÃ SỬA: Xử lý triệt để tất cả các kiểu ký tự xuống dòng (nền tảng Windows/Linux lẫn ký tự text chuỗi thường)
-                        let formattedText = p.text.replace(/\\n/g, '<br>').replace(/\n/g, '<br>');
-                        
-                        platesList.innerHTML += `
-                            <div class="plate-card">
-                                <div class="plate-images-row">
-                                    <div class="img-block">
-                                        <p>1. Ảnh Crop</p>
-                                        <img src="data:image/jpeg;base64,${p.cropped_img}" alt="Crop">
-                                    </div>
-                                    <div class="arrow-indicator">➔</div>
-                                    <div class="img-block">
-                                        <p>2. Tiền xử lý</p>
-                                        <img src="data:image/jpeg;base64,${p.preprocessed_img}" alt="Preprocessed">
-                                    </div>
-                                </div>
-                                <div class="plate-details">
-                                    <span class="plate-text">[Biển số ${idx+1}]<br>${formattedText}</span>
-                                    <div class="plate-province">📍 ${p.province || 'Không rõ'}</div>
-                                </div>
-                            </div>
-                        `;
-                    });
+                    renderPlateCards(yoloPlatesList, plates, 'yolo_text', 'INDEX');
+                    renderPlateCards(parseqPlatesList, plates, 'parseq_text', 'INDEX');
                 }
+
                 resultImage.src = `data:image/jpeg;base64,${data.image}`;
                 resultSection.style.display = 'block';
             }
         } catch (error) {
-            alert('❌ Có lỗi kết nối tới Server. Vui lòng đảm bảo file app.py backend của bạn đang hoạt động bình thường.');
+            alert(`❌ Lỗi kết nối tới Server: ${error.message}. Vui lòng kiểm tra file app_2.py đang chạy.`);
         } finally {
             loadingText.style.display = 'none';
-            if (selectedFile) {
-                submitBtn.disabled = false;
-            } else {
-                submitBtn.disabled = true;
-            }
+            submitBtn.disabled = !selectedFile;
         }
     });
 </script>
