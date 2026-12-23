@@ -1,5 +1,4 @@
 import os
-import io
 import base64
 import string
 import threading
@@ -13,11 +12,6 @@ import numpy as np
 from PIL import Image
 from torchvision import transforms
 from ultralytics import YOLO
-
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 
 from yolo_ocr import predict_yolo_ocr, format_plate_simple
 
@@ -45,15 +39,33 @@ PARSEQ_CONFIG = {
     "dec_num_heads": 12,
 }
 
-CONF_DETECT = 0.01
-CONF_CHAR   = 0.25
+# Giá trị khởi tạo mặc định (được điều khiển trực tiếp từ thanh trượt trên giao diện)
+DEFAULT_CONF_DETECT = 0.25
+DEFAULT_CONF_CHAR   = 0.25
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
+CURRENT_CONF_DETECT = DEFAULT_CONF_DETECT
+CURRENT_CONF_CHAR   = DEFAULT_CONF_CHAR
+CONF_CHAR_VERSION   = 0
+
+LAST_IMAGE = None
 CURRENT_VIDEO_PATH = None
 CURRENT_VIDEO_SESSION = 0
 VIDEO_ACTIVE = False
 LATEST_VIDEO_RESULTS = []
-VIDEO_LOCK = threading.Lock()
+
+STATE_LOCK = threading.Lock()
+INFERENCE_LOCK = threading.Lock()
+
+
+def clamp_conf(value, default=0.25) -> float:
+    """Ép kiểu và giới hạn confidence trong [0.01, 0.99] để tránh conf=0 làm tràn box."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0.01, min(0.99, round(v, 2)))
+
 
 # =====================================================================
 # NẠP 3 MÔ HÌNH
@@ -198,7 +210,7 @@ parseq_model, parseq_transform = load_parseq(PARSEQ_CKPT_PATH)
 # =====================================================================
 # HÀM DỰ ĐOÁN OCR
 # =====================================================================
-def single_ocr_predict(crop_img, model_type="yolo_ocr") -> dict:
+def single_ocr_predict(crop_img, model_type="yolo_ocr", conf_char=DEFAULT_CONF_CHAR) -> dict:
     if crop_img is None or crop_img.size == 0:
         return {"text": "", "province": "N/A"}
 
@@ -218,77 +230,73 @@ def single_ocr_predict(crop_img, model_type="yolo_ocr") -> dict:
 
         formatted = format_plate_simple(raw_text)
     else:
-        # Mặc định dùng YOLO Character OCR
-        formatted = predict_yolo_ocr(crop_img, yolo_ocr_model, conf=CONF_CHAR)
+        # Dùng YOLO Character OCR với ngưỡng từ thanh trượt
+        formatted = predict_yolo_ocr(crop_img, yolo_ocr_model, conf=conf_char)
 
     return {"text": formatted, "province": "Việt Nam"}
 
 # =====================================================================
 # PIPELINE ẢNH TĨNH (CHẠY SONG SONG CẢ YOLO26s VÀ PARSeq)
 # =====================================================================
-def process_image_pipeline(image):
-    results = yolo_detector(image, conf=CONF_DETECT, verbose=False)
-    plates_found = []
+def process_image_pipeline(image, conf_detect=DEFAULT_CONF_DETECT, conf_char=DEFAULT_CONF_CHAR):
+    with INFERENCE_LOCK:
+        results = yolo_detector(image, conf=conf_detect, verbose=False)
+        plates_found = []
 
-    if not results or results[0].boxes is None:
+        if not results or results[0].boxes is None:
+            return plates_found
+
+        boxes = results[0].boxes.xyxy.cpu().numpy().astype(int)
+        h, w = image.shape[:2]
+        for box in boxes:
+            x1, y1, x2, y2 = box
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w, x2), min(h, y2)
+            cropped = image[y1:y2, x1:x2]
+            if cropped.size == 0:
+                continue
+
+            _, buf_crop = cv2.imencode('.jpg', cropped)
+            cropped_b64 = base64.b64encode(buf_crop.tobytes()).decode('utf-8')
+
+            yolo_res = single_ocr_predict(cropped, "yolo_ocr", conf_char=conf_char)
+            parseq_res = single_ocr_predict(cropped, "parseq")
+
+            plates_found.append({
+                "box": [int(x1), int(y1), int(x2), int(y2)],
+                "yolo_text": yolo_res["text"],
+                "parseq_text": parseq_res["text"],
+                "province": yolo_res["province"],
+                "cropped_img": cropped_b64,
+            })
         return plates_found
 
-    boxes = results[0].boxes.xyxy.cpu().numpy().astype(int)
-    h, w = image.shape[:2]
-    for box in boxes:
-        x1, y1, x2, y2 = box
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(w, x2), min(h, y2)
-        cropped = image[y1:y2, x1:x2]
-        if cropped.size == 0:
-            continue
-
-        _, buf_crop = cv2.imencode('.jpg', cropped)
-        cropped_b64 = base64.b64encode(buf_crop.tobytes()).decode('utf-8')
-
-        yolo_res = single_ocr_predict(cropped, "yolo_ocr")
-        parseq_res = single_ocr_predict(cropped, "parseq")
-
-        plates_found.append({
-            "box": [int(x1), int(y1), int(x2), int(y2)],
-            "yolo_text": yolo_res["text"],
-            "parseq_text": parseq_res["text"],
-            "province": yolo_res["province"],
-            "cropped_img": cropped_b64,
-        })
-    return plates_found
-
 def generate_result_image(image, plates):
-    fig, ax = plt.subplots(figsize=(10, 7))
-    ax.imshow(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    """Vẽ bounding box bằng OpenCV (nhanh và thread-safe khi kéo thanh trượt)."""
+    canvas = image.copy()
+    h, w = canvas.shape[:2]
+    thickness = max(2, int(round(min(h, w) / 250)))
 
-    # Chỉ vẽ bounding box, không vẽ nhãn chữ biển số (đã giao cho 2 cột OCR)
     for p in plates:
         x1, y1, x2, y2 = p["box"]
-        rect = mpatches.Rectangle((x1, y1), x2 - x1, y2 - y1, fill=False, edgecolor='#00ff66', linewidth=2.5)
-        ax.add_patch(rect)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), (102, 255, 0), thickness)
 
-    ax.axis('off')
-    plt.tight_layout()
-
-    buf = io.BytesIO()
-    plt.savefig(buf, format='jpeg', dpi=150, bbox_inches="tight", pad_inches=0.05, facecolor='#0d1117')
-    buf.seek(0)
-    img_base64 = base64.b64encode(buf.getvalue()).decode('utf-8')
-    plt.close(fig)
-    return img_base64
+    ok, buf = cv2.imencode('.jpg', canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    if not ok:
+        raise RuntimeError("Không thể nén ảnh kết quả.")
+    return base64.b64encode(buf.tobytes()).decode('utf-8')
 
 # =====================================================================
-# STREAMING VIDEO (CỘT TRÁI CHỈ VẼ BOX, 2 CỘT OCR ĐỌC QUA /video_results)
+# STREAMING VIDEO (ĐỌC NGƯỠNG ĐỘNG THEO TỪNG FRAME)
 # =====================================================================
 def generate_video_stream():
     global CURRENT_VIDEO_PATH, CURRENT_VIDEO_SESSION, VIDEO_ACTIVE, LATEST_VIDEO_RESULTS
-    with VIDEO_LOCK:
+    with STATE_LOCK:
         video_path = CURRENT_VIDEO_PATH
         session_id = CURRENT_VIDEO_SESSION
 
     if not video_path or not os.path.exists(video_path):
-        with VIDEO_LOCK:
+        with STATE_LOCK:
             VIDEO_ACTIVE = False
         return
 
@@ -297,73 +305,80 @@ def generate_video_stream():
 
     try:
         while cap.isOpened():
-            with VIDEO_LOCK:
+            with STATE_LOCK:
                 if session_id != CURRENT_VIDEO_SESSION:
                     break
+                conf_detect = CURRENT_CONF_DETECT
+                conf_char = CURRENT_CONF_CHAR
+                char_ver = CONF_CHAR_VERSION
 
             ret, frame = cap.read()
             if not ret:
                 break
 
-            results = yolo_detector.track(
-                frame, persist=True, conf=CONF_DETECT, verbose=False, tracker="bytetrack.yaml"
-            )
+            with INFERENCE_LOCK:
+                results = yolo_detector.track(
+                    frame, persist=True, conf=conf_detect, verbose=False, tracker="bytetrack.yaml"
+                )
 
-            updated = False
-            if results and results[0].boxes is not None and results[0].boxes.id is not None:
-                boxes = results[0].boxes.xyxy.cpu().numpy().astype(int)
-                track_ids = results[0].boxes.id.cpu().numpy().astype(int)
-                h, w = frame.shape[:2]
+                updated = False
+                if results and results[0].boxes is not None and results[0].boxes.id is not None:
+                    boxes = results[0].boxes.xyxy.cpu().numpy().astype(int)
+                    track_ids = results[0].boxes.id.cpu().numpy().astype(int)
+                    h, w = frame.shape[:2]
 
-                for box, track_id in zip(boxes, track_ids):
-                    tid = int(track_id)
-                    x1, y1, x2, y2 = box
-                    x1, y1 = max(0, x1), max(0, y1)
-                    x2, y2 = min(w, x2), min(h, y2)
-                    cropped = frame[y1:y2, x1:x2]
-                    if cropped.size == 0:
-                        continue
+                    for box, track_id in zip(boxes, track_ids):
+                        tid = int(track_id)
+                        x1, y1, x2, y2 = box
+                        x1, y1 = max(0, x1), max(0, y1)
+                        x2, y2 = min(w, x2), min(h, y2)
+                        cropped = frame[y1:y2, x1:x2]
+                        if cropped.size == 0:
+                            continue
 
-                    if tid not in track_history:
-                        track_history[tid] = {
-                            "id": tid,
-                            "yolo_text": "",
-                            "yolo_done": False,
-                            "parseq_text": "",
-                            "parseq_done": False,
-                            "cropped_img": "",
-                        }
+                        if tid not in track_history:
+                            track_history[tid] = {
+                                "id": tid,
+                                "yolo_text": "",
+                                "yolo_done": False,
+                                "yolo_ver": -1,
+                                "parseq_text": "",
+                                "parseq_done": False,
+                                "cropped_img": "",
+                            }
 
-                    entry = track_history[tid]
-                    need_crop = not entry["cropped_img"]
+                        entry = track_history[tid]
+                        need_crop = not entry["cropped_img"]
 
-                    if not entry["yolo_done"]:
-                        yolo_text = single_ocr_predict(cropped, "yolo_ocr")["text"]
-                        entry["yolo_text"] = yolo_text
-                        if len(yolo_text) >= 4:
-                            entry["yolo_done"] = True
-                            need_crop = True
-                        updated = True
-
-                    if not entry["parseq_done"]:
-                        if parseq_model is None:
-                            entry["parseq_text"] = "PARSeq chưa được nạp"
-                            entry["parseq_done"] = True
-                        else:
-                            parseq_text = single_ocr_predict(cropped, "parseq")["text"]
-                            entry["parseq_text"] = parseq_text
-                            if len(parseq_text) >= 4:
-                                entry["parseq_done"] = True
+                        # Nếu người dùng vừa kéo thanh trượt YOLO OCR, cho phép đọc lại
+                        if not entry["yolo_done"] or entry["yolo_ver"] != char_ver:
+                            yolo_text = single_ocr_predict(cropped, "yolo_ocr", conf_char=conf_char)["text"]
+                            entry["yolo_text"] = yolo_text
+                            entry["yolo_ver"] = char_ver
+                            entry["yolo_done"] = len(yolo_text) >= 4
+                            if entry["yolo_done"]:
                                 need_crop = True
-                        updated = True
+                            updated = True
 
-                    if need_crop:
-                        _, buf_crop = cv2.imencode('.jpg', cropped)
-                        entry["cropped_img"] = base64.b64encode(buf_crop.tobytes()).decode('utf-8')
-                        updated = True
+                        if not entry["parseq_done"]:
+                            if parseq_model is None:
+                                entry["parseq_text"] = "PARSeq chưa được nạp"
+                                entry["parseq_done"] = True
+                            else:
+                                parseq_text = single_ocr_predict(cropped, "parseq")["text"]
+                                entry["parseq_text"] = parseq_text
+                                if len(parseq_text) >= 4:
+                                    entry["parseq_done"] = True
+                                    need_crop = True
+                            updated = True
 
-                    # Chỉ vẽ bounding box, bỏ nhãn biển số trên khung nhận diện
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 102), 2)
+                        if need_crop:
+                            _, buf_crop = cv2.imencode('.jpg', cropped)
+                            entry["cropped_img"] = base64.b64encode(buf_crop.tobytes()).decode('utf-8')
+                            updated = True
+
+                        # Chỉ vẽ bounding box, bỏ nhãn biển số trên khung nhận diện
+                        cv2.rectangle(frame, (x1, y1), (x2, y2), (102, 255, 0), 2)
 
             if updated:
                 snapshot = [
@@ -375,7 +390,7 @@ def generate_video_stream():
                     }
                     for _, v in sorted(track_history.items())
                 ]
-                with VIDEO_LOCK:
+                with STATE_LOCK:
                     if session_id == CURRENT_VIDEO_SESSION:
                         LATEST_VIDEO_RESULTS = snapshot
 
@@ -386,7 +401,7 @@ def generate_video_stream():
                    b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
     finally:
         cap.release()
-        with VIDEO_LOCK:
+        with STATE_LOCK:
             if session_id == CURRENT_VIDEO_SESSION:
                 VIDEO_ACTIVE = False
 
@@ -395,12 +410,14 @@ def generate_video_stream():
 # =====================================================================
 @app.route('/')
 def index():
-    # Đổi thành 'index.html' nếu bạn lưu file giao diện với tên index.html
     return render_template('index.html')
 
 @app.route('/predict', methods=['POST'])
 def predict():
-    global CURRENT_VIDEO_PATH, CURRENT_VIDEO_SESSION, VIDEO_ACTIVE, LATEST_VIDEO_RESULTS
+    global LAST_IMAGE, CURRENT_VIDEO_PATH, CURRENT_VIDEO_SESSION
+    global VIDEO_ACTIVE, LATEST_VIDEO_RESULTS
+    global CURRENT_CONF_DETECT, CURRENT_CONF_CHAR, CONF_CHAR_VERSION
+
     if 'image' not in request.files:
         return jsonify({"error": "Không tìm thấy file ảnh hoặc video"}), 400
 
@@ -408,12 +425,22 @@ def predict():
     if file.filename == '':
         return jsonify({"error": "File trống"}), 400
 
+    conf_detect = clamp_conf(request.form.get("conf_detect"), DEFAULT_CONF_DETECT)
+    conf_char = clamp_conf(request.form.get("conf_char"), DEFAULT_CONF_CHAR)
+
+    with STATE_LOCK:
+        CURRENT_CONF_DETECT = conf_detect
+        if conf_char != CURRENT_CONF_CHAR:
+            CONF_CHAR_VERSION += 1
+        CURRENT_CONF_CHAR = conf_char
+
     filename = file.filename.lower()
 
     if filename.endswith(('.mp4', '.mov', '.avi', '.mkv')):
         temp_path = str(Path(__file__).resolve().parent / "temp_input.mp4")
         file.save(temp_path)
-        with VIDEO_LOCK:
+        with STATE_LOCK:
+            LAST_IMAGE = None
             CURRENT_VIDEO_SESSION += 1
             CURRENT_VIDEO_PATH = temp_path
             LATEST_VIDEO_RESULTS = []
@@ -427,21 +454,79 @@ def predict():
         if image is None:
             return jsonify({"error": "Định dạng file không hợp lệ"}), 400
 
-        plates = process_image_pipeline(image)
+        with STATE_LOCK:
+            LAST_IMAGE = image.copy()
+            CURRENT_VIDEO_SESSION += 1  # Dừng video cũ nếu còn chạy
+            VIDEO_ACTIVE = False
+
+        plates = process_image_pipeline(image, conf_detect=conf_detect, conf_char=conf_char)
         result_image_b64 = generate_result_image(image, plates)
 
         return jsonify({
             "is_video": False,
             "success": True,
             "plates": plates,
-            "image": result_image_b64
+            "image": result_image_b64,
+            "conf_detect": conf_detect,
+            "conf_char": conf_char,
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route('/repredict', methods=['POST'])
+def repredict():
+    """Chạy lại nhận diện & OCR trên ảnh đang xem khi kéo thanh trượt."""
+    global CURRENT_CONF_DETECT, CURRENT_CONF_CHAR, CONF_CHAR_VERSION
+    payload = request.get_json(silent=True) or {}
+    conf_detect = clamp_conf(payload.get("conf_detect"), DEFAULT_CONF_DETECT)
+    conf_char = clamp_conf(payload.get("conf_char"), DEFAULT_CONF_CHAR)
+
+    with STATE_LOCK:
+        CURRENT_CONF_DETECT = conf_detect
+        if conf_char != CURRENT_CONF_CHAR:
+            CONF_CHAR_VERSION += 1
+        CURRENT_CONF_CHAR = conf_char
+        image = None if LAST_IMAGE is None else LAST_IMAGE.copy()
+
+    if image is None:
+        return jsonify({"error": "Chưa có ảnh để chạy lại"}), 400
+
+    try:
+        plates = process_image_pipeline(image, conf_detect=conf_detect, conf_char=conf_char)
+        result_image_b64 = generate_result_image(image, plates)
+        return jsonify({
+            "success": True,
+            "plates": plates,
+            "image": result_image_b64,
+            "conf_detect": conf_detect,
+            "conf_char": conf_char,
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/update_conf', methods=['POST'])
+def update_conf():
+    """Cập nhật ngưỡng confidence trực tiếp khi video đang phát."""
+    global CURRENT_CONF_DETECT, CURRENT_CONF_CHAR, CONF_CHAR_VERSION
+    payload = request.get_json(silent=True) or {}
+    conf_detect = clamp_conf(payload.get("conf_detect"), DEFAULT_CONF_DETECT)
+    conf_char = clamp_conf(payload.get("conf_char"), DEFAULT_CONF_CHAR)
+
+    with STATE_LOCK:
+        CURRENT_CONF_DETECT = conf_detect
+        if conf_char != CURRENT_CONF_CHAR:
+            CONF_CHAR_VERSION += 1
+        CURRENT_CONF_CHAR = conf_char
+
+    return jsonify({
+        "success": True,
+        "conf_detect": conf_detect,
+        "conf_char": conf_char,
+    })
+
 @app.route('/video_results')
 def video_results():
-    with VIDEO_LOCK:
+    with STATE_LOCK:
         return jsonify({
             "active": VIDEO_ACTIVE,
             "plates": LATEST_VIDEO_RESULTS

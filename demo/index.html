@@ -7,11 +7,11 @@
     <style>
         :root {
             /* === CHỈNH KÍCH THƯỚC KHUNG & ẢNH TẠI ĐÂY === */
-            --container-max-width: 1440px;  /* Độ rộng toàn khung (cũ: 1100px) */
-            --preview-max-height: 130px;    /* Chiều cao tối đa ảnh xem trước (cũ: 160px) */
+            --container-max-width: 1440px;  /* Độ rộng toàn khung */
+            --preview-max-height: 130px;    /* Chiều cao tối đa ảnh xem trước */
             --result-img-max-height: 460px; /* Chiều cao tối đa ảnh kết quả cột trái */
             --result-img-max-width: 100%;   /* Chiều rộng tối đa ảnh cột trái (vd: 85%) */
-            --crop-max-height: 60px;        /* Chiều cao tối đa ảnh cắt biển số (cũ: 75px) */
+            --crop-max-height: 60px;        /* Chiều cao tối đa ảnh cắt biển số */
             --video-max-height: 460px;      /* Chiều cao tối đa video cột trái */
         }
 
@@ -40,6 +40,75 @@
             color: #58a6ff;
             margin: 0 0 20px 0;
             font-size: 26px;
+        }
+        /* Thanh trượt điều chỉnh Confidence */
+        .slider-section {
+            margin-bottom: 18px;
+            padding: 16px 20px;
+            background-color: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 20px;
+            align-items: center;
+        }
+        @media (max-width: 820px) {
+            .slider-section {
+                grid-template-columns: 1fr;
+                gap: 14px;
+            }
+        }
+        .slider-item {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 14px;
+            gap: 10px;
+        }
+        .slider-label.detect { color: #7ee787; font-weight: bold; }
+        .slider-label.char   { color: #ffa657; font-weight: bold; }
+        .slider-value {
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            font-size: 14px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            background-color: #161b22;
+            border: 1px solid #30363d;
+            color: #e6edf3;
+            min-width: 44px;
+            text-align: center;
+        }
+        .slider-item input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+            accent-color: #58a6ff;
+        }
+        .slider-hint {
+            font-size: 12px;
+            color: #8b949e;
+        }
+        .btn-reset {
+            background-color: #21262d;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+        .btn-reset:hover {
+            background-color: #30363d;
+            border-color: #8b949e;
         }
         .upload-section {
             border: 2px dashed #30363d;
@@ -96,8 +165,9 @@
             display: none;
             text-align: center;
             color: #58a6ff;
-            margin-top: 15px;
+            margin-top: 12px;
             font-weight: bold;
+            font-size: 14px;
         }
         .result-section,
         .video-section {
@@ -265,6 +335,29 @@
 <div class="container">
     <h1>Vietnam License Plate Detection and Recognition</h1>
 
+    <!-- THANH TRƯỢT ĐIỀU CHỈNH CONFIDENCE -->
+    <div class="slider-section">
+        <div class="slider-item">
+            <div class="slider-header">
+                <label class="slider-label detect" for="confDetectSlider">Confidence nhận diện biển số (YOLO Detect)</label>
+                <span class="slider-value" id="confDetectVal">0.25</span>
+            </div>
+            <input type="range" id="confDetectSlider" min="0.01" max="0.95" step="0.01" value="0.25">
+            <span class="slider-hint">Kéo để lọc khung biển số (tự động cập nhật ảnh &amp; video)</span>
+        </div>
+
+        <div class="slider-item">
+            <div class="slider-header">
+                <label class="slider-label char" for="confCharSlider">Confidence đọc ký tự (YOLO26s OCR)</label>
+                <span class="slider-value" id="confCharVal">0.25</span>
+            </div>
+            <input type="range" id="confCharSlider" min="0.01" max="0.95" step="0.01" value="0.25">
+            <span class="slider-hint">Chỉ tác động cột YOLO26s (PARSeq không dùng ngưỡng này)</span>
+        </div>
+
+        <button type="button" class="btn-reset" id="resetConfBtn">↺ Mặc định (0.25)</button>
+    </div>
+
     <div class="upload-section" id="dropZone">
         <p id="uploadPrompt">📥 Kéo thả file Ảnh hoặc Video hoặc bấm vào đây để tải lên</p>
         <img id="filePreview" src="" alt="Xem trước ảnh">
@@ -340,6 +433,12 @@
 </div>
 
 <script>
+    const confDetectSlider = document.getElementById('confDetectSlider');
+    const confCharSlider = document.getElementById('confCharSlider');
+    const confDetectVal = document.getElementById('confDetectVal');
+    const confCharVal = document.getElementById('confCharVal');
+    const resetConfBtn = document.getElementById('resetConfBtn');
+
     const imageInput = document.getElementById('imageInput');
     const dropZone = document.getElementById('dropZone');
     const uploadPrompt = document.getElementById('uploadPrompt');
@@ -367,6 +466,11 @@
     let previewUrl = null;
     let pollTimer = null;
     let pollGeneration = 0;
+
+    let hasImageResult = false;
+    let isVideoRunning = false;
+    let sliderDebounceTimer = null;
+    let repredictController = null;
 
     function escapeHtml(str) {
         return String(str)
@@ -407,8 +511,28 @@
         }).join('');
     }
 
+    function renderImageResults(data) {
+        const plates = Array.isArray(data.plates) ? data.plates : [];
+        detectCountBadge.textContent = `${plates.length} box`;
+        yoloCountBadge.textContent = `${plates.length} biển số`;
+        parseqCountBadge.textContent = `${plates.length} biển số`;
+
+        if (plates.length === 0) {
+            const emptyMsg = '<p class="empty-text">❌ Không phát hiện ra biển số nào với ngưỡng hiện tại.</p>';
+            yoloPlatesList.innerHTML = emptyMsg;
+            parseqPlatesList.innerHTML = emptyMsg;
+        } else {
+            renderPlateCards(yoloPlatesList, plates, 'yolo_text', 'INDEX');
+            renderPlateCards(parseqPlatesList, plates, 'parseq_text', 'INDEX');
+        }
+
+        resultImage.src = `data:image/jpeg;base64,${data.image}`;
+        resultSection.style.display = 'block';
+    }
+
     function stopVideoPolling() {
         pollGeneration += 1;
+        isVideoRunning = false;
         if (pollTimer) {
             clearTimeout(pollTimer);
             pollTimer = null;
@@ -417,6 +541,7 @@
 
     function startVideoPolling() {
         stopVideoPolling();
+        isVideoRunning = true;
         const myGen = pollGeneration;
 
         const poll = async () => {
@@ -445,6 +570,8 @@
 
                 if (data.active) {
                     pollTimer = setTimeout(poll, 500);
+                } else {
+                    isVideoRunning = false;
                 }
             } catch (_) {
                 if (myGen === pollGeneration) {
@@ -455,6 +582,68 @@
 
         poll();
     }
+
+    // Tự động chạy lại khi kéo thanh trượt (debounce + hủy request cũ)
+    function triggerLiveConfUpdate() {
+        const confDetect = parseFloat(confDetectSlider.value);
+        const confChar = parseFloat(confCharSlider.value);
+        confDetectVal.textContent = confDetect.toFixed(2);
+        confCharVal.textContent = confChar.toFixed(2);
+
+        if (!hasImageResult && !isVideoRunning) return;
+
+        clearTimeout(sliderDebounceTimer);
+        const delay = isVideoRunning ? 150 : 250;
+
+        sliderDebounceTimer = setTimeout(async () => {
+            if (isVideoRunning) {
+                try {
+                    await fetch('/update_conf', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ conf_detect: confDetect, conf_char: confChar })
+                    });
+                } catch (_) {}
+                return;
+            }
+
+            if (hasImageResult) {
+                if (repredictController) repredictController.abort();
+                repredictController = new AbortController();
+
+                loadingText.textContent = `⏳ Đang chạy lại (Detect=${confDetect.toFixed(2)}, YOLO26s=${confChar.toFixed(2)})...`;
+                loadingText.style.display = 'block';
+
+                try {
+                    const res = await fetch('/repredict', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ conf_detect: confDetect, conf_char: confChar }),
+                        signal: repredictController.signal
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.success) {
+                        renderImageResults(data);
+                    }
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        console.error('Lỗi cập nhật confidence:', err);
+                    }
+                } finally {
+                    loadingText.style.display = 'none';
+                }
+            }
+        }, delay);
+    }
+
+    confDetectSlider.addEventListener('input', triggerLiveConfUpdate);
+    confCharSlider.addEventListener('input', triggerLiveConfUpdate);
+
+    resetConfBtn.addEventListener('click', () => {
+        confDetectSlider.value = '0.25';
+        confCharSlider.value = '0.25';
+        triggerLiveConfUpdate();
+    });
 
     dropZone.addEventListener('click', () => imageInput.click());
     imageInput.addEventListener('change', (e) => {
@@ -493,6 +682,9 @@
             filePreview.style.display = 'none';
         }
 
+        if (repredictController) repredictController.abort();
+        clearTimeout(sliderDebounceTimer);
+        hasImageResult = false;
         stopVideoPolling();
         videoStream.src = '';
         resultSection.style.display = 'none';
@@ -504,9 +696,15 @@
 
         const formData = new FormData();
         formData.append('image', selectedFile);
+        formData.append('conf_detect', confDetectSlider.value);
+        formData.append('conf_char', confCharSlider.value);
 
+        if (repredictController) repredictController.abort();
+        clearTimeout(sliderDebounceTimer);
         stopVideoPolling();
+
         submitBtn.disabled = true;
+        loadingText.textContent = '⏳ Hệ thống đang xử lý cả YOLO26s và PARSeq...';
         loadingText.style.display = 'block';
 
         try {
@@ -525,6 +723,7 @@
             }
 
             if (data.is_video) {
+                hasImageResult = false;
                 resultSection.style.display = 'none';
                 videoSection.style.display = 'block';
                 videoDetectBadge.textContent = 'Live';
@@ -537,26 +736,11 @@
             } else {
                 videoStream.src = '';
                 videoSection.style.display = 'none';
-
-                const plates = Array.isArray(data.plates) ? data.plates : [];
-                detectCountBadge.textContent = `${plates.length} box`;
-                yoloCountBadge.textContent = `${plates.length} biển số`;
-                parseqCountBadge.textContent = `${plates.length} biển số`;
-
-                if (plates.length === 0) {
-                    const emptyMsg = '<p class="empty-text">❌ Không phát hiện ra biển số nào trong vùng ảnh này.</p>';
-                    yoloPlatesList.innerHTML = emptyMsg;
-                    parseqPlatesList.innerHTML = emptyMsg;
-                } else {
-                    renderPlateCards(yoloPlatesList, plates, 'yolo_text', 'INDEX');
-                    renderPlateCards(parseqPlatesList, plates, 'parseq_text', 'INDEX');
-                }
-
-                resultImage.src = `data:image/jpeg;base64,${data.image}`;
-                resultSection.style.display = 'block';
+                hasImageResult = true;
+                renderImageResults(data);
             }
         } catch (error) {
-            alert(`❌ Lỗi kết nối tới Server: ${error.message}. Vui lòng kiểm tra file app_2.py đang chạy.`);
+            alert(`❌ Lỗi kết nối tới Server: ${error.message}. Vui lòng kiểm tra file app.py đang chạy.`);
         } finally {
             loadingText.style.display = 'none';
             submitBtn.disabled = !selectedFile;
